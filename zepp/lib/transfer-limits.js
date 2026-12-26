@@ -1,0 +1,12 @@
+export const MAX_BYTES = 4 * 1024 * 1024
+export const MAX_INDEX_BYTES = 128 * 1024
+export const CHUNK_BYTES = 768
+export const LARGE_CHUNK_BYTES = 1536
+export const BIN_SINGLE_CHUNK_BYTES = 3072
+export const BIN_BLOCK_BYTES = 12288
+export const BATCH_BYTES = 65536
+export const BIN_FLAG_RAW = 0
+export const BIN_FLAG_ERROR = 1
+export const BIN_FLAG_LZ4 = 2
+export const PACKED_INDEX_MAGIC = 0x524e4304
+export const PACKED_INDEX_FOOTER_MAGIC = 0x524e4305
