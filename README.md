@@ -1,6 +1,6 @@
 # WatchReader
 
-手机版实验工程位于 [`phone/`](phone/README.md)，使用 Mochi Compose 界面；阅读引擎与番茄协议复用本仓库源码，构建与签名要求见该目录说明。
+本分支维护 Android 手表版。Amazfit GTR 3 Pro 请使用 [Zepp OS 版](https://github.com/beitianstu/WatchReader/tree/zepp-os)。手机端已独立为 [Reader Next](https://github.com/beitianstu/ReaderNext)，可在[发布页](https://github.com/beitianstu/ReaderNext/releases/latest)下载。
 
 适用于安卓手表的 TXT 小说阅读器，支持表冠翻页、本地阅读和可选的番茄数据源插件。书架、在线小说和本地 TXT 共用一套阅读器。
 
