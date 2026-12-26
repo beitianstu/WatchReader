@@ -14,6 +14,10 @@ final class CoverLoader {
         return url;
     }
     static Bitmap load(String source)throws Exception {
+        return load(source,700);
+    }
+    static Bitmap load(String source,int maxEdge)throws Exception {
+        if(maxEdge<64||maxEdge>700)throw new IllegalArgumentException("Unsupported cover size");
         URL url=checkedUrl(source);
         for(int redirects=0;redirects<=2;redirects++){
             HttpsURLConnection c=(HttpsURLConnection)url.openConnection();
@@ -26,7 +30,7 @@ final class CoverLoader {
                 byte[] bytes=PluginWire.readLimited(c.getInputStream(),2*1024*1024);
                 BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
                 if(options.outWidth<=0||options.outHeight<=0||options.outWidth>8192||options.outHeight>8192)throw new IOException("封面格式不受支持");
-                options.inSampleSize=1;while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>700)options.inSampleSize*=2;
+                options.inSampleSize=1;while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>(maxEdge==700?700:maxEdge*2))options.inSampleSize*=2;
                 options.inJustDecodeBounds=false;options.inScaled=false;Bitmap image=BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
                 if(image==null)throw new IOException("封面格式不受支持");return image;
             }finally{c.disconnect();}

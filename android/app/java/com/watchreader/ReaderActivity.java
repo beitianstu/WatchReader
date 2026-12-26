@@ -45,6 +45,7 @@ public class ReaderActivity extends Activity implements ReaderView.Listener {
     private int lastOffset;
     private float lastPercent;
     private int lastFontSize;
+    private long lastPositionTimestamp;
     private StringBuilder crownLog;
     private int crownRawEvents;
     /**
@@ -59,6 +60,14 @@ public class ReaderActivity extends Activity implements ReaderView.Listener {
      * 有可能覆盖新会话刚写的值。destroyed 之后一切后台回调都变成空操作。
      */
     private boolean destroyed;
+    private Book loadedBook;
+    private ReadingMenu readingMenu;
+    private com.watchreader.fanqie.DownloadedReading downloadedReading;
+    private com.watchreader.fanqie.RemotePluginClient sourceClient;
+    private boolean connectingSource,applyingSourceProgress;
+    private String sourceStatus="尚未同步";
+    private final java.util.concurrent.ExecutorService sourceWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
+
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -190,10 +199,13 @@ public class ReaderActivity extends Activity implements ReaderView.Listener {
         }
     }
 
+    @Override protected void onResume(){super.onResume();if(downloadedReading!=null)downloadedReading.synchronize(false);}
+
     @Override
     protected void onPause() {
         super.onPause();
         saveProgress();
+        if(downloadedReading!=null)downloadedReading.flush();
         writeCrownLog();
         flushPageIndex();
     }
@@ -203,6 +215,9 @@ public class ReaderActivity extends Activity implements ReaderView.Listener {
         saveProgress();      // 已装载过才写（见 progressLoaded），正常每页落盘不受影响
         writeCrownLog();
         flushPageIndex();    // 把本次量出的页码起点落盘，下次打开不用重量
+        if(downloadedReading!=null){downloadedReading.flush();downloadedReading.close();}
+        else if(sourceClient!=null)sourceWorker.execute(()->sourceClient.close());
+        sourceWorker.shutdown();
         destroyed = true;    // 之后的后台回调一律不生效，避免替新会话写进度
         super.onDestroy();
     }
@@ -280,13 +295,18 @@ public class ReaderActivity extends Activity implements ReaderView.Listener {
                     }
                     loading.setVisibility(android.view.View.GONE);
                     readerView.setPageCacheDir(cacheDir);
+                    loadedBook=book;
                     readerView.setBook(book);
                     int offset = prefs.getInt(progressOffsetKey(), 0);
                     // 即使 saveProgress 在 restoreTo 之前被调用（例如恰好 onPause），
                     // 写回的也是原值而不是 0
                     lastOffset = offset;
+                    lastPositionTimestamp=prefs.getLong(progressKey()+".timestamp",0);
                     long restoreStartNanos = System.nanoTime();
                     readerView.restoreTo(offset);
+                    readingMenu=new ReadingMenu(this,readerView,this::showTocMenu,this::finish,
+                        sourceBook()?this::showSourceMenu:null);
+                    if(sourceBook())connectSource();
                     long restoreMs = elapsedMs(restoreStartNanos);
                     long totalMs = elapsedMs(openStartNanos);
                     // 诊断日志（无书名/正文/路径）：本次 Book 加载、恢复定位、到首屏就绪的总耗时、索引阶段
@@ -346,6 +366,7 @@ public class ReaderActivity extends Activity implements ReaderView.Listener {
         // 每页多花几毫秒换"一定落盘"，这个交易在手表上值得。
         boolean ok = prefs.edit()
                 .putInt(progressOffsetKey(), lastOffset)
+                .putLong(progressKey()+".timestamp",lastPositionTimestamp)
                 // 兼容书库列表：offset|page|percent
                 .putString(progressKey(), lastOffset + "|" + readerView.getPageIndex() + "|" + lastPercent)
                 .commit();
@@ -360,11 +381,14 @@ public class ReaderActivity extends Activity implements ReaderView.Listener {
         if (destroyed) {
             return;
         }
+        boolean moved=progressLoaded&&lastOffset!=charOffset&&!applyingSourceProgress;
         lastOffset = charOffset;
         lastPercent = percent;
+        if(moved)lastPositionTimestamp=Math.max(System.currentTimeMillis(),lastPositionTimestamp+1);
         progressLoaded = true;   // 从现在起才允许落盘（F4）
         // 每翻一页就落盘：手表可能随时被系统杀掉，不能等 onPause
         saveProgress();
+        if(moved&&downloadedReading!=null)downloadedReading.changed(charOffset,lastPositionTimestamp);
     }
 
     @Override
@@ -395,24 +419,46 @@ public class ReaderActivity extends Activity implements ReaderView.Listener {
      * 现在：表冠上下选项，点屏幕确认。
      */
     private void showActionMenu() {
-        java.util.List<ReaderView.MenuItem> items = new java.util.ArrayList<>();
-        items.add(new ReaderView.MenuItem(
-                "调大字号 (" + lastFontSize + " → " + Math.min(30, lastFontSize + 1) + ")",
-                () -> applyFont(lastFontSize + 1)));
-        items.add(new ReaderView.MenuItem(
-                "调小字号 (" + lastFontSize + " → " + Math.max(12, lastFontSize - 1) + ")",
-                () -> applyFont(lastFontSize - 1)));
-        items.add(new ReaderView.MenuItem("切换字体（黑体/等宽/衬线）", this::cycleFontFamily));
-        items.add(new ReaderView.MenuItem("目录", this::showTocMenu));
-        items.add(new ReaderView.MenuItem("按百分比跳转", this::showSeekDialog));
-        if (CROWN_DIAG) {
-            items.add(new ReaderView.MenuItem("查看表冠诊断", this::showCrownDiag));
-            items.add(new ReaderView.MenuItem("查看页码诊断", this::showPageDiag));
-        }
-        // 只保留一个"返回书库"，避免重复项
-        items.add(new ReaderView.MenuItem("返回书库", this::finish));
+        if(readingMenu!=null)readingMenu.open();
+    }
 
-        readerView.openMenu("阅读设置", items, null);
+    private boolean sourceBook(){return bookFile!=null&&com.watchreader.fanqie.DownloadedNovel.candidate(bookFile,new File(getFilesDir(),"books"));}
+    private void connectSource(){
+        if(destroyed||connectingSource||downloadedReading!=null)return;
+        connectingSource=true;sourceClient=new com.watchreader.fanqie.RemotePluginClient(this);
+        try{startActivityForResult(sourceClient.bootstrapIntent(),410);}catch(Exception e){connectingSource=false;sourceStatus="插件未连接，本地进度已保留";sourceClient.close();}
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        super.onActivityResult(request,result,data);if(request!=410)return;
+        if(result!=RESULT_OK){connectingSource=false;sourceStatus="插件未连接，本地进度已保留";return;}
+        sourceWorker.execute(()->{try{sourceClient.refresh();if(!sourceClient.loggedIn())throw new Exception();final String scope=sourceClient.accountScope();
+            runOnUiThread(()->{connectingSource=false;if(destroyed)return;
+                downloadedReading=new com.watchreader.fanqie.DownloadedReading(this,loadedBook,sourceClient,scope,lastOffset,prefs.getLong(progressKey()+".timestamp",0),new com.watchreader.fanqie.DownloadedReading.Listener(){
+                    public void restore(int offset,long timestamp){applySourceProgress(offset,timestamp);}
+                    public void status(String status){sourceStatus=status;}
+                });downloadedReading.synchronize(false);
+            });
+        }catch(Exception e){runOnUiThread(()->{connectingSource=false;sourceStatus="同步失败，本地进度已保留";});}});
+    }
+    private void applySourceProgress(int offset,long timestamp){
+        lastPositionTimestamp=timestamp;
+        applyingSourceProgress=true;try{readerView.seekTo(offset);saveProgress();}finally{applyingSourceProgress=false;}
+    }
+    private void showSourceMenu(){
+        java.util.List<ReaderView.MenuItem> items=new java.util.ArrayList<>();
+        items.add(new ReaderView.MenuItem(sourceStatus,()->Toast.makeText(this,sourceStatus,Toast.LENGTH_LONG).show()));
+        items.add(new ReaderView.MenuItem("立即同步进度",()->{if(downloadedReading!=null)downloadedReading.synchronize(true);else connectSource();}));
+        items.add(new ReaderView.MenuItem("段评 · 选择段落",()->sourceAction("comments")));
+        items.add(new ReaderView.MenuItem("书籍详情",()->sourceAction("details")));
+        items.add(new ReaderView.MenuItem("查看封面",()->sourceAction("cover")));
+        items.add(new ReaderView.MenuItem("下载到本地",()->sourceAction("download")));
+        items.add(new ReaderView.MenuItem("返回阅读设置",this::showActionMenu));
+        readerView.openMenu("番茄功能",items,null);
+    }
+    private void sourceAction(String action){
+        if(downloadedReading==null){connectSource();Toast.makeText(this,"请连接插件后重试",Toast.LENGTH_SHORT).show();return;}
+        android.content.Intent intent=downloadedReading.actionIntent(action);if(intent==null){Toast.makeText(this,"来源信息尚未就绪，请先同步",Toast.LENGTH_SHORT).show();return;}
+        downloadedReading.flush();startActivity(intent);
     }
 
     /** 目录也用自绘菜单，这样表冠能翻目录 */
@@ -476,20 +522,10 @@ public class ReaderActivity extends Activity implements ReaderView.Listener {
      * 其余只有 KEY_POWER。所以把 F26 与 DPAD_CENTER / ENTER 都接上；
      * 菜单里另有一个可点的"确定"按钮保证只用触摸也能操作。
      */
-    private static final int KEY_F26 = 186;
-
     @Override
     public boolean onKeyDown(int keyCode, android.view.KeyEvent event) {
-        if (readerView != null && readerView.isMenuOpen()) {
-            if (keyCode == KEY_F26
-                    || keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER
-                    || keyCode == android.view.KeyEvent.KEYCODE_ENTER
-                    || keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) {
-                readerView.confirmMenuSelection();
-                return true;
-            }
-        }
-        return super.onKeyDown(keyCode, event);
+        if(ReadingMenu.confirm(readerView,keyCode))return true;
+        return super.onKeyDown(keyCode,event);
     }
 
     @Override
@@ -500,55 +536,6 @@ public class ReaderActivity extends Activity implements ReaderView.Listener {
             return;
         }
         super.onBackPressed();
-    }
-
-    private void applyFont(int size) {
-        int clamped = Math.max(12, Math.min(30, size));
-        lastFontSize = clamped;
-        prefs.edit().putInt("fontSize", clamped).apply();
-        readerView.setFontSize(clamped);
-        Toast.makeText(this, "字号 " + clamped, Toast.LENGTH_SHORT).show();
-    }
-
-    private void cycleFontFamily() {
-        String current = readerView.getFontFamily();
-        String next;
-        if ("sans-serif".equals(current)) {
-            next = "monospace";
-        } else if ("monospace".equals(current)) {
-            next = "serif";
-        } else {
-            next = "sans-serif";
-        }
-        readerView.setFontFamily(next);
-        Toast.makeText(this, "字体：" + next, Toast.LENGTH_SHORT).show();
-    }
-
-    private void showSeekDialog() {
-        final EditText input = new EditText(this);
-        input.setInputType(InputType.TYPE_CLASS_NUMBER);
-        input.setText(String.valueOf(Math.round(lastPercent)));
-        input.setSelectAllOnFocus(true);
-        new AlertDialog.Builder(this)
-                .setTitle("跳到百分之几（0~100）")
-                .setView(input)
-                .setPositiveButton("跳转", (d, w) -> {
-                    try {
-                        int percent = Integer.parseInt(input.getText().toString().trim());
-                        percent = Math.max(0, Math.min(100, percent));
-                        readerView.seekTo(percentOffset(percent));
-                    } catch (Exception e) {
-                        Toast.makeText(this, "请输入数字", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .show();
-    }
-
-    /** 按百分比换算字符偏移（占位实现，实际用书长比例） */
-    private int percentOffset(int percent) {
-        int total = readerView.getCharCount();
-        return (int) ((long) total * percent / 100L);
     }
 
 }

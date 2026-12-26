@@ -12,6 +12,12 @@ public interface ReaderPlugin {
     Page<Comment> comments(ChapterContent chapter,Paragraph paragraph,String cursor)throws Exception;
     String publish(ChapterContent chapter,Paragraph paragraph,String text)throws Exception;
     default ReadingProgress readProgress(String bookId)throws Exception {return null;}
+    /** A successful empty result means no cloud progress; a failed request must not mean unread. */
+    default java.util.Map<String,ReadingProgress> readProgressBatch(List<String> books)throws Exception {
+        java.util.Map<String,ReadingProgress> result=new java.util.LinkedHashMap<>();
+        for(String book:books){ReadingProgress p=readProgress(book);if(p!=null)result.put(book,p);}
+        return result;
+    }
     default void uploadProgress(ReadingProgress progress)throws Exception {throw new UnsupportedOperationException("Progress sync unavailable");}
     default List<ShelfGroup> shelfGroups()throws Exception {return java.util.Collections.singletonList(new ShelfGroup("","全部",-1));}
     default Page<BookInfo> bookshelf(String group,String cursor)throws Exception {return bookshelf(cursor);}

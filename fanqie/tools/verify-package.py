@@ -12,7 +12,7 @@ for line in manifest.splitlines():
  if 'android:debuggable(' in line:checks['debuggable_expected']=('=true' in line or '=0xffffffff' in line)==args.debug
 with zipfile.ZipFile(args.apk) as z:
  files=z.namelist();data=b'\n'.join(z.read(n) for n in files)
- checks['no_test_runner']=not any(name in data for name in (b'PluginInstrumentation',b'ProgressUiInstrumentation',b'LibraryUiInstrumentation',b'CrownScrollInstrumentation',b'ParallelDownloadInstrumentation',b'NativeParallelInstrumentation'))
+ checks['no_test_runner']=not any(name in data for name in (b'PluginInstrumentation',b'ProgressUiInstrumentation',b'LibraryUiInstrumentation',b'CrownScrollInstrumentation',b'ParallelDownloadInstrumentation',b'NativeParallelInstrumentation',b'SharedReadingInstrumentation',b'WatchShelfInstrumentation',b'HostPluginInstrumentation',b'OfflinePluginInstrumentation'))
  checks['no_cookie_file']=not any('cookie' in n.lower() for n in files)
  checks['no_pc_proxy']=b'10.0.2.2' not in data and b'127.0.0.1' not in data
  # Values are only compared in memory; never print them or their lengths.
