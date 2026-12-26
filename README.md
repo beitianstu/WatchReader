@@ -8,18 +8,19 @@
 
 - 本地 TXT 书库、大文件阅读、目录跳转、字号调整和阅读进度保存。
 - 触摸、滑动和表冠翻页；列表页面支持表冠滚动。
-- 番茄插件：在线书架分类、小说搜索、详情、封面、连续跨章阅读和在线进度同步。
+- 番茄插件：原生分页书架、小说搜索、详情、封面、连续跨章阅读和在线进度同步。搜索结果或详情可以加入本机分组，不会修改云书架。
 - 段评查看与发表，发表前需要手动确认。
-- 下载到本地：默认 3 线程，可切换 1～4 线程；章节按序保存，支持暂停和断点续下。
-- 下载完成后可以离线阅读；本地 TXT 进度目前不回传番茄云端。
+- 下载到本地：圆屏默认 3 线程，最多 4 线程且受插件容量限制；章节按序保存，支持暂停和断点续下。下载后可保留阅读位置，并在本地书籍菜单按需查看已保存的封面。
+- 下载完成后可以离线阅读；关联番茄来源的下载书籍与在线阅读共用进度，联网后同步。普通导入 TXT 仅保存本地进度。
+- 本地与在线阅读共用阅读设置、目录、字号、字体及表冠确认操作；段评、同步、详情、封面和下载统一放在「番茄功能」二级菜单。
 
 ## 安装与使用
 
 系统要求：Android 10 / API 29 或更新版本。已在圆屏安卓手表上验证，其他设备的表冠行为可能不同。
 
-从 [Releases](https://github.com/beitianstu/WatchReader/releases) 下载 APK：
+当前源码版本为 1.2.2，可按下文步骤构建。已发布的安装包见 [Releases](https://github.com/beitianstu/WatchReader/releases)。番茄在线接口目前可能失效，本地 TXT 阅读不受影响。
 
-1. 安装 `WatchReader-1.2.apk`，可以直接阅读本地 TXT。
+1. 安装 `WatchReader-1.2.2.apk`，可以直接阅读本地 TXT。
 2. 如需番茄功能，同时安装 `WatchReader-Fanqie-0.3.0.apk`。
 3. 在主程序打开「番茄插件 · 在线书架 / 下载」，进入「插件账号设置」导入自己的 Cookie JSON 或粘贴 Cookie。
 4. 在书籍菜单中阅读、查看目录或下载。下载完成的小说会加入主程序本地书库。
@@ -50,6 +51,8 @@
 
 # 设备测试需要显式指定自己的目标；物理手表另加 -PhysicalWatch
 & .\fanqie\tools\test-emulator.ps1 -Serial emulator-5554 -HostPlugin -ParallelOnly
+& .\fanqie\tools\test-emulator.ps1 -Serial emulator-5554 -HostPlugin -SharedReaderOnly
+& .\fanqie\tools\test-emulator.ps1 -Serial emulator-5554 -HostPlugin -WatchShelfOnly
 ```
 
 APK 输出到 `fanqie/dist/`。主程序发布构建需要本地 `android/build/debug.keystore`（别名 `watchreader`）；插件构建使用本地 `fanqie/build/local-signing.keystore` 和同目录密码文件。私钥与密码不随源码提供。
@@ -73,4 +76,4 @@ APK 输出到 `fanqie/dist/`。主程序发布构建需要本地 `android/build/
 
 仅使用自己的账号访问有权阅读的内容。番茄接口变化、账号权限或服务限流可能影响在线功能；下载离开页面或进程结束后不保证后台持续运行，可再次进入继续下载。单本下载上限为 128 MB。
 
-当前版本完成了 110 项真机检查，包括并发、乱序保存、暂停续下、联动和离线回归；真实全本长篇下载及公开段评发表未自动验证。更多插件说明见 [fanqie/README.md](fanqie/README.md)。
+1.2 / 插件 0.3.0 已完成 110 项真机检查；1.2.1 完成 190 项进度、共享菜单、表冠、联动、并发下载和离线回归检查。下载来源、账号或章节内容无法匹配时保留本地进度，不上传猜测的位置。真实全本长篇下载及公开段评发表未自动验证。更多插件说明见 [fanqie/README.md](fanqie/README.md)。

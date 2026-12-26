@@ -114,8 +114,8 @@ $linkArgs = @(
     '--java', $genDir,
     '--min-sdk-version', "$MinSdk",
     '--target-sdk-version', "$TargetSdk",
-    '--version-code', '4',
-    '--version-name', '1.2'
+    '--version-code', '6',
+    '--version-name', '1.2.2'
 )
 # debuggable 只能写在 AndroidManifest 里（aapt2 link 没有这个选项）
 $linkArgs += $compiledRes

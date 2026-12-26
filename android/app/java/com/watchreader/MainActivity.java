@@ -267,12 +267,19 @@ public class MainActivity extends Activity {
         // 整本解码 + 建行索引（首次打开 2MB 小说 0.6~0.7s，大书更久），有 ANR 风险；
         // 而书名用 parseName 就够了。
         final String title = Book.parseName(candidate.file.getName())[0];
+        File cover = com.watchreader.fanqie.WatchOfflineAssets.coverFile(candidate.file);
+        boolean hasCover = com.watchreader.fanqie.DownloadedNovel.candidate(candidate.file, new File(getFilesDir(), "books"))
+                && cover.isFile() && cover.length() <= 2 * 1024 * 1024;
         String[] items = new String[] {
                 "开始阅读",
                 "从第一页开始",
                 "删除本地进度（书还在）",
                 "删除这本书的文件",
         };
+        if (hasCover) {
+            items = java.util.Arrays.copyOf(items, items.length + 1);
+            items[items.length - 1] = "查看离线封面";
+        }
         new AlertDialog.Builder(this)
                 .setTitle(title)
                 .setItems(items, (dialog, which) -> {
@@ -282,6 +289,7 @@ public class MainActivity extends Activity {
                             break;
                         case 1:
                             clearProgress(candidate.file);
+                            prefs.edit().putLong(progressKey(candidate.file)+".timestamp",System.currentTimeMillis()).commit();
                             openBook(candidate);
                             break;
                         case 2:
@@ -291,6 +299,7 @@ public class MainActivity extends Activity {
                             break;
                         case 3:
                             if (candidate.file.delete()) {
+                                if (hasCover) cover.delete();
                                 deleteIndex(candidate.file);
                                 clearProgress(candidate.file);
                                 scan();
@@ -299,11 +308,34 @@ public class MainActivity extends Activity {
                                 Toast.makeText(this, "删不掉（可能在只读目录）", Toast.LENGTH_SHORT).show();
                             }
                             break;
+                        case 4:
+                            showOfflineCover(title, cover);
+                            break;
                         default:
                             break;
                     }
                 })
                 .show();
+    }
+
+    private void showOfflineCover(String title, File cover) {
+        // The saved asset is already a small decoded thumbnail; never decode in a shelf row.
+        android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(cover.getPath(), bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || Math.max(bounds.outWidth, bounds.outHeight) > 360) {
+            Toast.makeText(this, "封面暂时不可用", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        android.graphics.Bitmap image = android.graphics.BitmapFactory.decodeFile(cover.getPath());
+        if (image == null) return;
+        android.widget.ImageView preview = new android.widget.ImageView(this);
+        preview.setImageBitmap(image);
+        preview.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        preview.setAdjustViewBounds(true);
+        preview.setMaxHeight(getResources().getDisplayMetrics().heightPixels / 2);
+        preview.setContentDescription(title + "的离线封面");
+        new AlertDialog.Builder(this).setTitle(title).setView(preview).setPositiveButton("关闭", null).show();
     }
 
     /**
@@ -313,7 +345,7 @@ public class MainActivity extends Activity {
      */
     private void clearProgress(File file) {
         String key = progressKey(file);
-        prefs.edit().remove(key).remove(key + ".offset").apply();
+        prefs.edit().remove(key).remove(key + ".offset").remove(key + ".timestamp").apply();
     }
 
     private void deleteIndex(File file) {

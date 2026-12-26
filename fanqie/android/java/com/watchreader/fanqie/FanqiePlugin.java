@@ -77,7 +77,7 @@ public final class FanqiePlugin implements ReaderPlugin {
     public BookDetails details(BookInfo book)throws Exception {
         if(!book.id.matches("[0-9]+"))throw new Exception("无效书籍编号");
         JSONObject data=web("/api/bookshelf/multidetail",params(),new JSONObject().put("books",new JSONArray().put(new JSONObject().put("book_id",book.id).put("item_id","0"))));
-        JSONArray rows=array(data,"detail_list");for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if(!book.id.equals(row.optString("book_id")))continue;String title=first(row,"book_name"),author=first(row,"author_name","author");return new BookDetails(new BookInfo(book.id,title.isEmpty()?book.title:title,author.isEmpty()?book.author:author),plain(row.optString("abstract")),first(row,"thumb_url"),first(row,"item_show_title"),row.optInt("serial_count",0));}
+        JSONArray rows=array(data,"detail_list");for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if(!book.id.equals(row.optString("book_id")))continue;String title=first(row,"book_name"),author=first(row,"author_name","author");return new BookDetails(new BookInfo(book.id,title.isEmpty()?book.title:title,author.isEmpty()?book.author:author),plain(row.optString("abstract")),first(row,"thumb_url"),"",row.optInt("serial_count",0));}
         throw new Exception("这本书暂时没有详情");
     }
     public Page<BookInfo> search(String keyword,String cursor)throws Exception {
@@ -94,13 +94,25 @@ public final class FanqiePlugin implements ReaderPlugin {
         for(int i=0;i<a.length();i++){JSONObject v=a.getJSONObject(i);String id=first(v,"item_id","itemId");if(id.matches("[0-9]+"))chapters.add(new ChapterInfo(id,first(v,"title","chapter_name"),v.optString("content_md5")));}if(chapters.isEmpty())throw new Exception("这本书暂时没有可读章节");return chapters;
     }
     public ReadingProgress readProgress(String book)throws Exception {
-        requireLogin();if(!book.matches("[0-9]+"))throw new Exception("无效书籍编号");
-        JSONObject body=new JSONObject().put("book_ids",new JSONObject().put("0",new JSONArray().put(Long.parseLong(book))));
-        JSONArray rows=array(app("/reading/bookapi/read_progress/get/v/",params(),body,false),"data");
-        for(int i=0;i<rows.length();i++){JSONObject p=rows.getJSONObject(i);if(!book.equals(p.optString("book_id")))continue;String item=p.optString("item_id");long timestamp=p.optLong("read_timestamp_ms",0);if(timestamp==0)timestamp=p.optLong("read_timestamp",0)*1000L;if(!item.matches("[0-9]+")||timestamp<=0)continue;
-            int paragraph=p.optInt("paragraph_id",-1),offset=p.optInt("paragraph_offset",0);JSONObject position=p.optJSONObject("progress_pos_info_v2");if(paragraph<0&&position!=null&&position.optInt("start_container_index",-1)==0){paragraph=position.optInt("start_element_index",-1);offset=position.optInt("start_element_offset",0);}
-            return new ReadingProgress(book,item,Math.max(0,p.optInt("real_chapter_order",1)-1),paragraph,Math.max(0,offset),-1,timestamp,p.optDouble("progress_rate",0),p.optDouble("page_progress_rate",0),p.optString("content_md5"),false);
-        }return null;
+        return readProgressBatch(Collections.singletonList(book)).get(book);
+    }
+    @Override public Map<String,ReadingProgress> readProgressBatch(List<String> books)throws Exception {
+        requireLogin();if(books.size()>20)throw new Exception("番茄进度每批最多20本");
+        JSONArray ids=new JSONArray();Set<String> requested=new LinkedHashSet<>();
+        for(String book:books){if(!book.matches("[0-9]+"))throw new Exception("无效书籍编号");if(requested.add(book))ids.put(Long.parseLong(book));}
+        Map<String,ReadingProgress> result=new LinkedHashMap<>();if(ids.length()==0)return result;
+        JSONObject body=new JSONObject().put("book_ids",new JSONObject().put("0",ids));
+        JSONArray rows=app("/reading/bookapi/read_progress/get/v/",params(),body,false).optJSONArray("data");
+        if(rows==null)throw new Exception("番茄进度响应格式已变化");
+        for(int i=0;i<rows.length();i++){
+            JSONObject p=rows.getJSONObject(i);String book=p.optString("book_id");if(!requested.contains(book))continue;
+            String item=p.optString("item_id");long timestamp=p.optLong("read_timestamp_ms",0);if(timestamp==0)timestamp=p.optLong("read_timestamp",0)*1000L;
+            if(!item.matches("[0-9]+")||timestamp<=0)continue;
+            int paragraph=p.optInt("paragraph_id",-1),offset=p.optInt("paragraph_offset",0);JSONObject position=p.optJSONObject("progress_pos_info_v2");
+            if(paragraph<0&&position!=null&&position.optInt("start_container_index",-1)==0){paragraph=position.optInt("start_element_index",-1);offset=position.optInt("start_element_offset",0);}
+            result.put(book,new ReadingProgress(book,item,Math.max(0,p.optInt("real_chapter_order",1)-1),paragraph,Math.max(0,offset),-1,timestamp,p.optDouble("progress_rate",0),p.optDouble("page_progress_rate",0),p.optString("content_md5"),false));
+        }
+        return result;
     }
     static JSONObject progressBody(ReadingProgress p)throws Exception {
         if(!p.bookId.matches("[0-9]+")||!p.itemId.matches("[0-9]+")||p.timestamp<=0||p.paragraph<0||p.paragraphOffset<0)throw new Exception("阅读进度位置无效");

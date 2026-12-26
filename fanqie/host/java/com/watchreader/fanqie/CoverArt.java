@@ -10,4 +10,7 @@ public final class CoverArt {
     public static android.graphics.Bitmap load(String url) throws Exception {
         return CoverLoader.load(url);
     }
+    public static android.graphics.Bitmap thumbnail(String url, int maxEdge) throws Exception {
+        return CoverLoader.load(url, maxEdge);
+    }
 }

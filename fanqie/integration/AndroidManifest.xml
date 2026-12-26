@@ -6,4 +6,6 @@
     <instrumentation android:name="com.watchreader.fanqie.OfflinePluginInstrumentation" android:targetPackage="com.watchreader" />
     <instrumentation android:name="com.watchreader.fanqie.CrownScrollInstrumentation" android:targetPackage="com.watchreader" />
     <instrumentation android:name="com.watchreader.fanqie.ParallelDownloadInstrumentation" android:targetPackage="com.watchreader" />
+    <instrumentation android:name="com.watchreader.fanqie.SharedReadingInstrumentation" android:targetPackage="com.watchreader" />
+    <instrumentation android:name="com.watchreader.fanqie.WatchShelfInstrumentation" android:targetPackage="com.watchreader" />
 </manifest>
