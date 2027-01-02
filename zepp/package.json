@@ -4,8 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "node prepare-book.mjs && node --experimental-vm-modules --test test/*.test.mjs",
-    "build": "node prepare-book.mjs && zeus build --target gtr3-pro",
-    "dev": "node prepare-book.mjs && zeus dev --target gtr3-pro",
-    "preview": "node prepare-book.mjs && zeus preview --target gtr3-pro"
+    "build": "node prepare-book.mjs && zeus build --target watch",
+    "dev": "node prepare-book.mjs && zeus dev --target watch",
+    "preview": "node prepare-book.mjs && zeus preview --target watch"
   }
 }

@@ -49,12 +49,27 @@ function importedProgress(book) {
   return { progress, offset }
 }
 
+// Keep controls in design units. Round the two edges independently so adjacent
+// rows share a pixel boundary even with a fractional scale factor.
 const SIZE = 480
+function screenSize() {
+  try {
+    const info = hmSetting.getDeviceInfo()
+    if (info.width > 0 && info.height >= info.width) return info
+  } catch (_) { /* Older runtimes may only expose the design scale. */ }
+  const width = typeof px === 'function' ? px(SIZE) : SIZE
+  return { width, height: width }
+}
+const screen = screenSize()
+const square = screen.height > screen.width
+const scale = value => Math.round(value * screen.width / SIZE)
+const inset = Math.floor((screen.height - screen.width) / 2)
+const extra = Math.floor(inset * SIZE / screen.width)
 const BODY_SIZE = 28
-const BODY_TOP = 128
+const BODY_TOP = 128 - extra
 const LINE_HEIGHT = 34
-const LINE_COUNT = 7
-const ROWS_PER_VIEW = 4
+const LINE_COUNT = Math.floor((244 + 2 * extra) / LINE_HEIGHT)
+const ROWS_PER_VIEW = square ? 5 : 4
 const CROWN_STEP = 180
 const CROWN_IDLE = 800
 const TEXT = 0xf5eee1
@@ -68,26 +83,30 @@ function receiveErrorText(error) {
 }
 
 function lineWidth(y, height) {
+  if (square) return SIZE - 36
   const distance = Math.max(Math.abs(y - SIZE / 2), Math.abs(y + height - SIZE / 2))
   return 2 * Math.floor(Math.sqrt(230 * 230 - distance * distance)) - 20
 }
 
 const lineWidths = Array.from({ length: LINE_COUNT }, (_, line) =>
   lineWidth(BODY_TOP + line * LINE_HEIGHT, LINE_HEIGHT))
-const layoutWidths = lineWidths.map(width => width * 10)
+const layoutWidths = lineWidths.map(width =>
+  (scale((SIZE + width) / 2) - scale((SIZE - width) / 2)) * 10)
 
 function text(x, y, w, h, value, size, color,
     alignment = hmUI.align.CENTER_H, style = hmUI.text_style.ELLIPSIS) {
   return hmUI.createWidget(hmUI.widget.TEXT, {
-    x, y, w, h, text: value, text_size: size, color, align_h: alignment,
+    x: scale(x), y: inset + scale(y), w: scale(x + w) - scale(x), h: scale(y + h) - scale(y),
+    text: value, text_size: scale(size), color, align_h: alignment,
     align_v: hmUI.align.CENTER_V, text_style: style
   })
 }
 
 function button(x, y, w, h, label, click, accent = false) {
   return hmUI.createWidget(hmUI.widget.BUTTON, {
-    x, y, w, h, text: label, text_size: 22, color: accent ? ACCENT : TEXT,
-    normal_color: 0x29251f, press_color: 0x524335, radius: Math.floor(h / 2),
+    x: scale(x), y: inset + scale(y), w: scale(x + w) - scale(x), h: scale(y + h) - scale(y),
+    text: label, text_size: scale(22), color: accent ? ACCENT : TEXT,
+    normal_color: 0x29251f, press_color: 0x524335, radius: Math.floor(scale(h) / 2),
     click_func: click
   })
 }
@@ -103,7 +122,8 @@ function glyphWidth(character) {
   return code >= 32 && code < 127 && code !== 87 && code !== 77 ? 8 : 10
 }
 
-const measureBody = character => glyphWidth(character) * BODY_SIZE
+const bodyPixels = scale(BODY_SIZE)
+const measureBody = character => glyphWidth(character) * bodyPixels
 
 function fitLabel(label, width) {
   let used = 0, offset = 0, beforeEllipsis = 0
@@ -153,10 +173,15 @@ Page({
       }
       return false
     })
-    hmApp.registerSpinEvent((key, degree) => {
-      this.onCrown(degree)
-      return true
-    })
+    if (typeof hmApp.registerSpinEvent === 'function') {
+      try {
+        hmApp.registerSpinEvent((key, degree) => {
+          this.onCrown(degree)
+          return true
+        })
+        this.hasCrown = true
+      } catch (_) { /* Touch-only watch. */ }
+    }
     this.listening = true
   },
 
@@ -352,8 +377,8 @@ Page({
     if (this.receiving) return
     this.clearWidgets()
     this.mode = 'receiving'
-    this.widgets.push(text(80, 90, 320, 42, '从手机接收', 28, ACCENT))
-    this.widgets.push(text(186, 126, 108, 24, '0.1.29', 15, MUTED))
+    this.widgets.push(text(80, 82, 320, 42, '从手机接收', 28, ACCENT))
+    this.widgets.push(text(186, 128, 108, 24, '0.1.31', 15, MUTED))
     this.receiveText = text(64, 152, 352, 118, '在手机扫码配对或准备好书后，点开始接收', 22, TEXT,
       hmUI.align.CENTER_H, hmUI.text_style.WRAP)
     this.widgets.push(this.receiveText)
@@ -374,10 +399,14 @@ Page({
     const runs = qrHorizontalRuns(encodeQrV1M(formatPairPayload(pair)))
     this.clearWidgets()
     this.mode = 'pair-qr'
-    this.widgets.push(text(110, 42, 260, 36, '扫码配对', 24, ACCENT))
-    const bgX = 115, bgY = 82, bgSize = 250, modulePx = 10, quiet = 20
+    this.widgets.push(text(110, 42 - extra, 260, 36, '扫码配对', 24, ACCENT))
+    // Draw whole, square QR modules with a four-module white border.
+    const modulePx = Math.floor(scale(square ? 290 : 250) / 29)
+    const quiet = 4 * modulePx, bgSize = 29 * modulePx
+    const bgX = Math.floor((screen.width - bgSize) / 2)
+    const bgY = inset + scale(207) - Math.floor(bgSize / 2)
     this.widgets.push(hmUI.createWidget(hmUI.widget.FILL_RECT, {
-      x: bgX, y: bgY, w: bgSize, h: bgSize, radius: 12, color: 0xffffff
+      x: bgX, y: bgY, w: bgSize, h: bgSize, radius: scale(12), color: 0xffffff
     }))
     for (const run of runs) {
       this.widgets.push(hmUI.createWidget(hmUI.widget.FILL_RECT, {
@@ -388,9 +417,9 @@ Page({
         color: 0x000000
       }))
     }
-    this.widgets.push(text(70, 338, 340, 30, formatPairCode(pair), 20, TEXT))
-    this.addButton(100, 376, 132, 46, '换新码', () => this.showPairQr(true))
-    this.addButton(248, 376, 132, 46, '返回', () => this.showReceive(), true)
+    this.widgets.push(text(70, 338 + extra, 340, 30, formatPairCode(pair), 20, TEXT))
+    this.addButton(100, 376 + extra, 132, 46, '换新码', () => this.showPairQr(true))
+    this.addButton(248, 376 + extra, 132, 46, '返回', () => this.showReceive(), true)
   },
 
   startReceive() {
@@ -512,9 +541,10 @@ Page({
     this.clearWidgets()
     this.resetCrown()
     this.mode = 'reader'
-    this.addButton(125, 51, 108, 54, '书库', () => this.goBack())
-    this.addButton(247, 51, 108, 54, '目录', () => this.openDirectory(), true)
-    this.title = text(90, 106, 300, 22, title, 20, ACCENT)
+    this.addButton(125, 51 - extra, 108, 54, '书库', () => this.goBack())
+    this.addButton(247, 51 - extra, 108, 54, '目录', () => this.openDirectory(), true)
+    const titleMargin = square ? 18 : 90
+    this.title = text(titleMargin, 106 - extra, SIZE - 2 * titleMargin, 22, title, 20, ACCENT)
     this.widgets.push(this.title)
     this.renderedLines = lineWidths.map((_, row) => lines[row] || ' ')
     this.body = lineWidths.map((width, row) => {
@@ -523,12 +553,12 @@ Page({
       this.widgets.push(widget)
       return widget
     })
-    this.position = text(168, 382, 144, 48, position, 18, MUTED)
+    this.position = text(168, 382 + extra, 144, 48, position, 18, MUTED)
     this.widgets.push(this.position)
     this.renderedTitle = title
     this.renderedPosition = position
-    this.addButton(100, 383, 62, 48, '‹', () => this.navigate(-1))
-    this.addButton(318, 383, 62, 48, '›', () => this.navigate(1))
+    this.addButton(100, 383 + extra, 62, 48, '‹', () => this.navigate(-1))
+    this.addButton(318, 383 + extra, 62, 48, '›', () => this.navigate(1))
   },
 
   renderReader() {
@@ -571,27 +601,28 @@ Page({
     if (this.mode !== mode) this.resetCrown()
     this.mode = mode
     const first = page * ROWS_PER_VIEW
-    this.widgets.push(text(110, 62, 260, 42, title, 30, ACCENT))
+    this.widgets.push(text(110, 62 - extra, 260, 42, title, 30, ACCENT))
     items.slice(first, first + ROWS_PER_VIEW).forEach((item, row) => {
       const index = first + row
-      const y = 117 + row * 62
+      const y = 117 - extra + row * 62
       const width = lineWidth(y, 54)
       this.addButton((SIZE - width) / 2, y, width, 54,
         fitLabel(item.title, width - 24), () => select(index), index === current)
     })
     const pages = Math.ceil(items.length / ROWS_PER_VIEW)
-    if (mode === 'directory') this.addButton(165, 383, 150, 48, '返回阅读', () => this.goBack())
+    const bottom = 368 + extra
+    if (mode === 'directory') this.addButton(165, bottom, 150, 48, '返回阅读', () => this.goBack())
     if (mode === 'archive') {
       if (!items.length) this.widgets.push(text(60, 200, 360, 52, '暂无归档书籍', 24, MUTED))
-      this.addButton(165, 383, 150, 48, '返回书库', () => this.showShelf(false))
+      this.addButton(165, bottom, 150, 48, '返回书库', () => this.showShelf(false))
     }
     if (mode === 'shelf') {
-      this.addButton(142, 368, 94, 48, '归档', () => this.showShelf(true))
-      this.addButton(244, 368, 94, 48, '接收', () => this.showReceive(), true)
+      this.addButton(142, bottom, 94, 48, '归档', () => this.showShelf(true))
+      this.addButton(244, bottom, 94, 48, '接收', () => this.showReceive(), true)
     }
     if (pages > 1) {
-      if (page > 0) this.addButton(82, 368, 54, 48, '‹', () => this.navigate(-1))
-      if (page + 1 < pages) this.addButton(344, 368, 54, 48, '›', () => this.navigate(1))
+      if (page > 0) this.addButton(82, bottom, 54, 48, '‹', () => this.navigate(-1))
+      if (page + 1 < pages) this.addButton(344, bottom, 54, 48, '›', () => this.navigate(1))
     }
   },
 
@@ -637,7 +668,7 @@ Page({
       this.tapTimer = null
     }
     if (this.listening) {
-      hmApp.unregisterSpinEvent()
+      if (this.hasCrown && typeof hmApp.unregisterSpinEvent === 'function') hmApp.unregisterSpinEvent()
       hmApp.unregisterGestureEvent()
       this.saveProgress()
     }

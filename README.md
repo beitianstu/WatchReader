@@ -1,10 +1,10 @@
 # WatchReader for Zepp OS
 
-本分支提供 **Amazfit GTR 3 Pro** 的离线 TXT 阅读器。用手机扫码配对、传书，手表上可转动表冠翻页、按目录跳章、续读和归档。
+本分支提供华米手表的离线 TXT 阅读器。手机扫码配对并传书后，可以在手表上翻页、按目录跳章、续读和归档。
 
-**[下载 WatchReader 0.1.29（ZAB）](https://raw.githubusercontent.com/beitianstu/WatchReader/zepp-os/downloads/WatchReader-0.1.29.zab)**　[源码与安装说明](zepp/README.md)　[校验文件](downloads/SHA256SUMS)
+**[安装与传书教程](downloads/Zepp-Install-0.1.31.txt)**　[预览源码包](https://raw.githubusercontent.com/beitianstu/WatchReader/zepp-os/downloads/WatchReader-Zepp-0.1.31-Source.zip)　[通用 ZAB](https://raw.githubusercontent.com/beitianstu/WatchReader/zepp-os/downloads/WatchReader-0.1.31.zab)　[校验文件](downloads/SHA256SUMS)
 
-ZAB 是 Zepp OS 开发包。使用开发者模式扫码预览时，请按安装说明在本地生成预览码。当前构建只包含 GTR 3 Pro 目标。
+0.1.31 包含 77 个设备编号，覆盖 9 种分辨率，新增 Zeus 设备库中标为 Zepp OS 6.0 的机型。请先看[机型列表](zepp/README.md)。自装请用预览源码包生成二维码，再用手机 Zepp App 的开发者模式扫码。ZAB 供开发者使用，不能直接点开安装。
 
 传书由手机 Zepp App 转发到手表。可以从以下两处发送 TXT。
 

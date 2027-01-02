@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { test } from 'node:test'
 import { SourceTextModule, createContext } from 'node:vm'
 import { fileSystem } from './filesystem.mjs'
@@ -26,14 +27,14 @@ async function load(context, entry) {
   await module.evaluate()
 }
 
-function fixture(book, { stalledNativeTimers = false, rejectReceiveTimer = false, opaqueTimerHandles = false, partialBuffer = false, stallSync = false, deleteBookIds = [] } = {}) {
+function fixture(book, { screen, touchOnly = false, stalledNativeTimers = false, rejectReceiveTimer = false, opaqueTimerHandles = false, partialBuffer = false, stallSync = false, deleteBookIds = [] } = {}) {
   const { fs, files, handles } = fileSystem()
   const widgets = new Map()
   const timers = new Map()
   const logs = { debug() {}, error() {}, warn() {} }
   let clock = 0, nextTimer = 0, peakTimers = 0
   let inTimerCallback = false, rejectedTimers = 0
-  let widgetInCallback, readFrame, onPhoneMessage, app, page, side, spin
+  let widgetInCallback, readFrame, onPhoneMessage, app, page, side, spin, gesture
   let handshakes = 0, disconnects = 0, registered = false, launching = false
   let handshakeAfter = Infinity, reply = false, stallFetch = false, incompatibleFrame = false
   const device = createContext({
@@ -47,10 +48,16 @@ function fixture(book, { stalledNativeTimers = false, rejectReceiveTimer = false
     App(options) { app = options },
     getApp: () => ({ _options: app }),
     Page(options) { page = options },
-    hmApp: { packageInfo: () => ({ appId: 1320313 }), registerGestureEvent() {}, registerSpinEvent(callback) { spin = callback }, unregisterGestureEvent() {}, unregisterSpinEvent() {} },
+    ...(screen ? { hmSetting: { getDeviceInfo: () => screen } } : {}),
+    hmApp: {
+      packageInfo: () => ({ appId: 1320313 }),
+      gesture: { LEFT: 1, RIGHT: 2, UP: 3, DOWN: 4 },
+      registerGestureEvent(callback) { gesture = callback }, unregisterGestureEvent() {},
+      ...(touchOnly ? {} : { registerSpinEvent(callback) { spin = callback }, unregisterSpinEvent() {} })
+    },
     hmFS: fs,
     hmUI: {
-      widget: { TEXT: 'text', BUTTON: 'button' }, align: {}, text_style: {}, prop: {},
+      widget: { TEXT: 'text', BUTTON: 'button', FILL_RECT: 'rect' }, align: {}, text_style: {}, prop: {},
       getTextLayout() { throw new Error('opening must not invoke native measurement') },
       createWidget(type, options) {
         const widget = Object.freeze({ setProperty(_, changes) { assert.ok(widgets.has(widget)); Object.assign(options, changes) } })
@@ -169,7 +176,9 @@ function fixture(book, { stalledNativeTimers = false, rejectReceiveTimer = false
     async boot() {
       await load(device, '../app.js')
       await load(device, '../page/reader.js')
-      await load(phone, '../app-side/index.js')
+      // Also run the BLE fixture against the actual companion extracted from a built ZAB.
+      const bundle = process.env.WATCHREADER_TEST_COMPANION
+      await load(phone, bundle ? pathToFileURL(bundle).href : '../app-side/index.js')
       side.onInit()
       launching = true
       app.onCreate()
@@ -185,11 +194,78 @@ function fixture(book, { stalledNativeTimers = false, rejectReceiveTimer = false
     fs,
     handles,
     spin: degree => spin(0, degree),
+    swipe: direction => gesture(device.hmApp.gesture[direction]),
+    widgets: () => [...widgets.values()],
     state: () => page,
     stats: () => ({ handshakes, disconnects, timers: timers.size, peakTimers, rejectedTimers }),
     shown: () => [...widgets.values()].map(item => item.options.text).join('\n'),
     pump, press
   }
+}
+
+for (const [width, height] of [[480,480], [466,466], [454,454], [416,416], [360,360],
+                               [432,514], [390,450], [336,384], [320,380]]) {
+  test(`touch navigation, pagination and QR layout at ${width}x${height}`, async () => {
+    const watch = fixture(undefined, { screen: { width, height }, touchOnly: true })
+    function checkScreen() {
+      const boxes = []
+      for (const { type, options: box } of watch.widgets()) {
+        const { x, y, w, h } = box
+        assert.ok([x, y, w, h].every(Number.isInteger))
+        assert.ok(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height)
+        if (type === 'rect' && box.color === 0) continue
+        for (const b of boxes) {
+          assert.ok(x >= b.x + b.w || b.x >= x + w || y >= b.y + b.h || b.y >= y + h,
+            'overlap in ' + watch.state().mode + ': ' + box.text + ' / ' + b.text)
+        }
+        boxes.push(box)
+      }
+    }
+    await watch.boot()
+    const state = watch.state()
+    const title = state.books[0].title
+    state.books = [state.books[0], ...Array.from({ length: 7 }, (_, n) => ({ title: '书' + n }))]
+    state.showShelf()
+    checkScreen()
+    assert.equal(watch.widgets().filter(e => e.type === 'button').length, (height > width ? 5 : 4) + 3)
+    await tap(watch, '›')
+    checkScreen()
+    await tap(watch, '‹', title)
+    checkScreen()
+    assert.equal(state.mode, 'reader')
+    assert.equal(state.body.length, height > width ? 9 : 7)
+    const lines = watch.widgets().filter(e => e.type === 'text' && e.options.text_size === Math.round(28 * width / 480))
+    assert.deepEqual(lines.map(e => e.options.w * 10), [...state.reader.widths])
+    for (const { options: { x, y, w, h } } of lines) {
+      if (width === height) {
+        const dx = Math.max(width / 2 - x, x + w - width / 2)
+        const dy = Math.max(height / 2 - y, y + h - height / 2)
+        assert.ok(dx * dx + dy * dy < width * width / 4)
+      }
+    }
+    watch.swipe('UP')
+    assert.ok(state.reader.offset > 0)
+    await tap(watch, '‹', '目录')
+    checkScreen()
+    await tap(watch, '返回阅读', '书库', '接收')
+    checkScreen()
+    const config = JSON.parse(readFileSync(new URL('../app.json', import.meta.url), 'utf8'))
+    assert.ok(watch.shown().split('\n').includes(config.app.version.name))
+    await tap(watch, '扫码配对')
+    checkScreen()
+    const [bg, ...runs] = watch.widgets().filter(e => e.type === 'rect').map(e => e.options)
+    assert.ok(runs.length > 0)
+    const unit = runs[0].h
+    assert.equal(bg.w, 29 * unit)
+    assert.equal(bg.h, bg.w)
+    for (const run of runs) {
+      assert.equal(run.h, unit)
+      assert.equal(run.w % unit, 0)
+      assert.ok(run.x >= bg.x + 4 * unit && run.x + run.w <= bg.x + 25 * unit)
+      assert.ok(run.y >= bg.y + 4 * unit && run.y + run.h <= bg.y + 25 * unit)
+    }
+    watch.destroy()
+  })
 }
 
 test('BLE registers at app startup and remains open across timeout, cancellation and retry', async () => {
@@ -382,6 +458,35 @@ async function openSeeded(watch) {
   await watch.pump(30)
   watch.press('阅读')
   await watch.pump(30)
+}
+
+for (const [width, height] of [[466,466], [432,514], [416,416], [320,380], [390,450]]) {
+  test(`imported book crosses read windows and resumes on a touch-only ${width}x${height} watch`, async () => {
+    const options = { screen: { width, height }, touchOnly: true }
+    const watch = fixture(undefined, options)
+    seedReader(watch)
+    await openSeeded(watch)
+    const reader = watch.state().reader
+    for (let i = 0; i < 25; i++) {
+      const previous = reader.offset
+      watch.swipe('UP')
+      assert.ok(reader.offset > previous)
+    }
+    const offset = reader.offset
+    const lines = [...reader.visibleLines()]
+    assert.ok(offset > 1024)
+    watch.swipe('DOWN')
+    assert.ok(reader.offset < offset)
+    watch.swipe('UP')
+    assert.equal(reader.offset, offset)
+    watch.destroy()
+    const next = fixture(undefined, options)
+    for (const [path, bytes] of watch.files) next.files.set(path, bytes)
+    await openSeeded(next)
+    assert.equal(next.state().reader.offset, offset)
+    assert.deepEqual([...next.state().reader.visibleLines()], lines)
+    next.destroy()
+  })
 }
 
 test('crown turns one page per 180 degrees on imported books without flash writes', async t => {

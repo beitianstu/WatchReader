@@ -1,0 +1,57 @@
+WatchReader 0.1.31｜华米手表安装与传书
+
+第一次用，准备一台电脑、一部装有官方 Zepp App 的手机和已绑定的手表。
+记住两个码：电脑上的安装码用 Zepp 扫，手表上的配对码用 Reader Next 扫。
+
+① 下哪个文件？
+
+自装请下载 WatchReader-Zepp-0.1.31-Source.zip，解压到电脑。
+https://raw.githubusercontent.com/beitianstu/WatchReader/zepp-os/downloads/WatchReader-Zepp-0.1.31-Source.zip
+
+安卓手机传书用 Reader Next 1.7.5，下载主程序 APK 即可，不需要番茄插件。
+https://github.com/beitianstu/ReaderNext/releases/tag/1.7.5
+
+如果你下载的是 .zab，那是通用开发包，不能像 APK 一样点开安装。已经装好手表端的群友可以直接看第④步。
+
+② 手机开启开发者模式
+
+打开 Zepp，确认手表已连接。进入「我的 → 设置 → 关于」，连续点 Zepp 图标 7 次，直到弹出提示。回到手表的设备详情页，滑到底部找到「开发者模式」。
+
+③ 电脑生成安装码，手机 Zepp 扫码
+
+1. 电脑打开 https://studio.zepp.com/ ，登录手机 Zepp 正在使用的账号。
+2. 点 Project → New Project → Import Project，导入解压后直接包含 app.json 的 WatchReader-Zepp-0.1.31 文件夹。样书已生成，无需先装 Node.js。
+3. 在顶部选择自己的手表型号，点击 Device Preview 生成二维码。
+4. 手机打开 Zepp → 手表设备详情 → 开发者模式，在小程序页面点「扫一扫」或右上角的「＋」，扫描电脑上的码。等安装结束，在手表应用列表打开 WatchReader。
+
+如果提示 appId 归属校验失败，可在 https://console.zepp.com/ 用自己的账号创建小程序，把 app.json 中的 appId 改成平台分配的数字，保存后重新预览。
+
+④ 手表显示配对码，手机 Reader Next 扫码
+
+1. 手表打开 WatchReader → 书库 → 接收 → 扫码配对。
+2. 安卓手机打开 Reader Next → 导入 → 传书到 Zepp → 扫描 Zepp 二维码连接。扫手表上的码，也可以点「手动输入配对码」。
+3. 手机选择一本本地 TXT，停留在传书页。让官方 Zepp 在后台保持连接。
+4. 手表从配对页点「返回」→「开始接收」。看到「已接收」后回书库，点书名 → 阅读。以后传书通常可以跳过配对。
+
+手表最多存 8 本导入书，归档仍占书位。每本转成 UTF-8 后最多 4 MiB。先用一篇短 TXT 试传，成功后再传长书。
+
+⑤ 遇到问题
+
+• 看不到开发者模式：确认进入了当前绑定手表的设备详情页，重新打开 Zepp 再看。
+• 停在蓝牙握手：先让 Zepp 回到前台，确认手表在线。退出并重新打开手表上的 WatchReader，再回手机传书页重试。
+• 提示缺少地址：先重新配对。仍失败时，在 Reader Next 传书页点「复制本机回环地址」，到手机 Zepp 的 WatchReader 设置里点「粘贴传书地址」，再回 Reader Next 保持传书页打开。
+• 用 Windows 传书：电脑和手机连同一局域网，在传书助手选 TXT、复制地址，填入上述 Zepp 设置。电脑端保持开启，手表点「开始接收」。
+
+网页导入失败时，也可在电脑装好 Node.js 24，在解压后包含 app.json 的目录打开终端，依次执行下面三行，再用 Zepp 扫安装码。
+
+npm install -g @zeppos/zeus-cli
+zeus login
+npm run preview
+
+机型列表和源码：https://github.com/beitianstu/WatchReader/tree/zepp-os/zepp
+本版打包了 77 个设备编号，含 Zeus 标为 Zepp OS 6.0 的 40 个编号。GTR Mini 仅含 251，普通 Bip 5 未纳入。尚未逐台真机验证。
+反馈时请附手表型号、系统版本、卡在哪一步和报错文字。截图记得遮住配对码、二维码和传书地址。
+
+官方说明
+https://docs.zepp.com/zh-cn/docs/guides/tools/zepp-app/
+https://docs.zepp.com/zh-cn/docs/guides/tools/studio/overview/
